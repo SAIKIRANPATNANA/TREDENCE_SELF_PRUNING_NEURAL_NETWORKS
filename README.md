@@ -88,11 +88,11 @@ Sweep run for 30 epochs per λ, batch size 128, Adam (lr=1e-3), architecture
 
 **Gate value distribution (best model, λ=5e-5, 58.94% accuracy, 96.12% sparsity):**
 
-![Gate value distribution](gate_distribution.png)
+![Gate value distribution](assets/gate_distribution.png)
 
 **Training curves:**
 
-![Training curves](training_curves.png)
+![Training curves](assets/training_curves.png)
 
 ### Analysis of the sparsity–accuracy trade-off
 
