@@ -2,3 +2,4 @@ torch>=2.0
 torchvision>=0.15
 numpy>=1.23
 matplotlib>=3.6
+datasets>=2.14

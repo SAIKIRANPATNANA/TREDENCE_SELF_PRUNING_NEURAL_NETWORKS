@@ -181,13 +181,67 @@ CIFAR_MEAN = (0.4914, 0.4822, 0.4465)
 CIFAR_STD = (0.2470, 0.2435, 0.2616)
 
 
+def load_cifar10(data_root: str = "./data", transform=None):
+    """
+    Get CIFAR-10 train/test datasets, trying faster options before falling
+    back to torchvision's default (which pulls from a university server and
+    can be slow depending on your connection).
+
+    Order of attempts:
+      1. Already downloaded under `data_root`? Just load it, no network call.
+      2. Hugging Face Hub mirror via the `datasets` library -- CDN backed,
+         usually noticeably faster than the default.
+      3. torchvision's normal downloader, as a last resort.
+    """
+    import os
+
+    cifar_dir = os.path.join(data_root, "cifar-10-batches-py")
+    if os.path.isdir(cifar_dir):
+        print("Found CIFAR-10 already downloaded, loading from disk.")
+        train_ds = torchvision.datasets.CIFAR10(root=data_root, train=True, download=False, transform=transform)
+        test_ds = torchvision.datasets.CIFAR10(root=data_root, train=False, download=False, transform=transform)
+        return train_ds, test_ds
+
+    try:
+        print("Trying Hugging Face mirror (pip install datasets if this isn't available)...")
+        from datasets import load_dataset
+
+        hf_train = load_dataset("uoft-cs/cifar10", split="train")
+        hf_test = load_dataset("uoft-cs/cifar10", split="test")
+
+        class HFCIFAR10(torch.utils.data.Dataset):
+            """Wraps a Hugging Face CIFAR-10 split so it behaves like a normal torch Dataset."""
+            def __init__(self, hf_dataset, transform):
+                self.hf_dataset = hf_dataset
+                self.transform = transform
+
+            def __len__(self):
+                return len(self.hf_dataset)
+
+            def __getitem__(self, idx):
+                item = self.hf_dataset[idx]
+                image = item["img"].convert("RGB")
+                label = item["label"]
+                if self.transform is not None:
+                    image = self.transform(image)
+                return image, label
+
+        print("Loaded CIFAR-10 from Hugging Face.")
+        return HFCIFAR10(hf_train, transform), HFCIFAR10(hf_test, transform)
+
+    except Exception as e:
+        print(f"Hugging Face path didn't work ({e}), falling back to torchvision's default downloader...")
+        train_ds = torchvision.datasets.CIFAR10(root=data_root, train=True, download=True, transform=transform)
+        test_ds = torchvision.datasets.CIFAR10(root=data_root, train=False, download=True, transform=transform)
+        return train_ds, test_ds
+
+
 def get_dataloaders(batch_size: int = 128, data_root: str = "./data"):
     transform = transforms.Compose([
         transforms.ToTensor(),
         transforms.Normalize(CIFAR_MEAN, CIFAR_STD),
     ])
-    train_dataset = torchvision.datasets.CIFAR10(root=data_root, train=True, download=True, transform=transform)
-    test_dataset = torchvision.datasets.CIFAR10(root=data_root, train=False, download=True, transform=transform)
+    train_dataset, test_dataset = load_cifar10(data_root=data_root, transform=transform)
 
     train_loader = DataLoader(train_dataset, batch_size=batch_size, shuffle=True, num_workers=2, pin_memory=True)
     test_loader = DataLoader(test_dataset, batch_size=256, shuffle=False, num_workers=2, pin_memory=True)
@@ -320,7 +374,7 @@ def plot_training_curves(results: List[Dict], out_path: str = "training_curves.p
 
 def main():
     parser = argparse.ArgumentParser(description="Train self-pruning MLPs on CIFAR-10 across a lambda sweep.")
-    parser.add_argument("--lambdas", type=float, nargs="+", default=[1e-6, 1e-5, 1e-4],
+    parser.add_argument("--lambdas", type=float, nargs="+", default=[1e-6, 1e-5, 5e-5],
                          help="Sparsity-loss weights to sweep over (low, medium, high).")
     parser.add_argument("--epochs", type=int, default=15, help="Training epochs per lambda.")
     parser.add_argument("--lr", type=float, default=1e-3, help="Adam learning rate.")
